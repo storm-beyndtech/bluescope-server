@@ -4,9 +4,9 @@ dotenv.config();
 
 export const transporter = nodemailer.createTransport({
 	pool: true,
-	host: "mail.privateemail.com",
+	host: "smtp.hostinger.com",
 	port: 465,
-	auth: {
+		auth: {
 		user: process.env.SMTP_USER,
 		pass: process.env.SMTP_PASSWORD,
 	},
@@ -14,6 +14,8 @@ export const transporter = nodemailer.createTransport({
 	tls: {
 		rejectUnauthorized: false,
 	},
+	connectionTimeout: 10000, // 10 seconds
+	socketTimeout: 10000, // 10 seconds
 });
 
 export const verifyTransporter = async (retries = 3, delay = 5000) => {
