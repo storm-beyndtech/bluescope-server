@@ -59,3 +59,18 @@ server.listen(PORT, () => console.log(`Listening on port ${PORT}`));
 app.get("/", (req, res) => {
 	res.header("Access-Control-Allow-Origin", "*").send("API running 🥳");
 });
+
+// Always answer with JSON. Express' default handler renders an HTML error page,
+// which every client here tries to parse as JSON and reports as a useless
+// "unexpected token" error instead of the real problem.
+app.use((err, req, res, next) => {
+	console.error(err);
+
+	if (res.headersSent) return next(err);
+
+	if (err?.type === "entity.too.large" || err?.code === "LIMIT_FILE_SIZE") {
+		return res.status(413).send({ message: "The upload is too large." });
+	}
+
+	res.status(err?.status || 500).send({ message: "Something went wrong." });
+});
