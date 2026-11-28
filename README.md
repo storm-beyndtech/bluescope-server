@@ -44,6 +44,42 @@ Steps:
 4. In MongoDB Atlas, allow Vercel's IPs (or `0.0.0.0/0`) under
    **Network Access**, otherwise requests hang until they time out.
 5. Deploy.
+6. Run `curl https://<your-app>.vercel.app/health` and confirm
+   `"mail": { "state": "ok" }`.
+
+### Health
+
+`GET /health` reports the database connection and the mail transport:
+
+```json
+{
+  "ok": true,
+  "db": "connected",
+  "mail": { "transport": "smtp", "state": "ok", "checkedAt": "2026-11-28T11:48:09.000Z" }
+}
+```
+
+`503` means a dependency was checked and failed — a disconnected database, or
+`"mail": { "state": "failed" }`. An `unverified` mail state is neutral: the
+check has not finished yet.
+
+### Mail validation
+
+The transport is verified once per server instance:
+
+- **Locally** — `node server.js` waits for the check before listening, so a bad
+  SMTP password is the first thing in the console.
+- **On Vercel** — the check starts at cold start and is given
+  `MAIL_VERIFY_TIMEOUT_MS` (default `2500`) to finish, then the request is
+  served either way. It never exits the process; the result is logged and
+  exposed at `/health`.
+
+To gate a deploy on it, run the same check where your credentials are
+available:
+
+```bash
+npm run check:mail   # exits 1 if the transport cannot be verified
+```
 
 ### Notes
 

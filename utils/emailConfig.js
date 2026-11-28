@@ -112,33 +112,66 @@ const sendViaResend = async (mailData) => {
 
 const useResend = Boolean(RESEND_API_KEY && RESEND_FROM);
 
-console.log(
-	`Mail transport: ${useResend ? `Resend HTTP API (from ${RESEND_FROM})` : `SMTP ${SMTP_HOST}:${SMTP_PORT}`}`,
-);
+// Reported by GET /health so a broken mail setup is visible without waiting for
+// a user to trigger an email.
+export const mailStatus = {
+	transport: useResend ? "resend" : "smtp",
+	state: "unverified", // "unverified" | "ok" | "failed"
+	checkedAt: null,
+	error: null,
+};
+
+const checkSmtp = async () => {
+	try {
+		await primary.verify();
+	} catch (error) {
+		if (!fallback || !failedToConnect(error)) throw error;
+
+		console.warn(
+			`SMTP ${SMTP_HOST}:${SMTP_PORT} unreachable (${error.message}), retrying on 587.`,
+		);
+		await fallback.verify();
+	}
+};
+
+const checkResend = async () => {
+	const response = await fetch("https://api.resend.com/domains", {
+		headers: { Authorization: `Bearer ${RESEND_API_KEY}` },
+	});
+	if (!response.ok) {
+		throw new Error(`Resend rejected the API key (${response.status}): ${await response.text()}`);
+	}
+};
+
+// Resolves true/false and never throws, so a mail outage cannot take the
+// function down the way process.exit() did.
+export const verifyMail = async () => {
+	try {
+		await (useResend ? checkResend() : checkSmtp());
+
+		Object.assign(mailStatus, {
+			state: "ok",
+			checkedAt: new Date().toISOString(),
+			error: null,
+		});
+		console.log(`Mail verified (${mailStatus.transport})`);
+		return true;
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error);
+
+		Object.assign(mailStatus, {
+			state: "failed",
+			checkedAt: new Date().toISOString(),
+			error: message,
+		});
+		console.error(`MAIL VERIFICATION FAILED (${mailStatus.transport}): ${message}`);
+		return false;
+	}
+};
 
 export const transporter = {
 	sendMail: useResend ? sendViaResend : sendViaSmtp,
-
-	async verify() {
-		if (useResend) {
-			console.log("Mail configured via Resend HTTP API");
-			return true;
-		}
-
-		try {
-			await primary.verify();
-			console.log("Transporter Verified");
-			return true;
-		} catch (error) {
-			// Never exit the process: on a serverless platform that kills the
-			// whole function. Failures are reported per send instead.
-			console.error(
-				"Transporter verification failed:",
-				error instanceof Error ? error.message : error,
-			);
-			return false;
-		}
-	},
+	verify: verifyMail,
 
 	close() {
 		primary.close();
@@ -146,16 +179,22 @@ export const transporter = {
 	},
 };
 
-export const verifyTransporter = async (retries = 3, delay = 5000) => {
-	for (let attempt = 1; attempt <= retries; attempt++) {
-		if (await transporter.verify()) return true;
+// One check per function instance, started as soon as this module is loaded.
+export const mailReady = verifyMail();
 
-		if (attempt < retries) {
-			console.log(`Retrying in ${delay / 1000} seconds...`);
-			await new Promise((resolve) => setTimeout(resolve, delay));
-		}
-	}
+// A serverless instance can be frozen the moment the request that woke it
+// finishes, which would leave the check half-done forever. Give it a bounded
+// window to complete before the first request is served.
+const startupTimeoutMs = Number(process.env.MAIL_VERIFY_TIMEOUT_MS || 2500);
 
-	console.error("All attempts to verify transporter failed. Mail will be retried on send.");
-	return false;
+const withTimeout = (promise, ms) => {
+	let timer;
+	const timeout = new Promise((resolve) => {
+		timer = setTimeout(resolve, ms);
+	});
+	return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 };
+
+if (process.env.VERCEL) {
+	await withTimeout(mailReady, startupTimeoutMs);
+}

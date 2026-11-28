@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import http from "http";
 import cors from "cors";
 import dotenv from "dotenv";
+import { mailReady, mailStatus } from "./utils/emailConfig.js";
 import usersRoutes from "./routes/users.js";
 import transactionsRoutes from "./routes/transactions.js";
 import depositsRoutes from "./routes/deposits.js";
@@ -74,6 +75,28 @@ app.get("/", (req, res) => {
 	res.send("API running 🥳");
 });
 
+// Liveness plus the two dependencies that fail silently: the database and
+// outbound mail. Returns 503 only once a dependency has actually been checked
+// and failed, so a cold start does not report a false alarm.
+app.get("/health", (req, res) => {
+	const dbState =
+		["disconnected", "connected", "connecting", "disconnecting"][
+			mongoose.connection.readyState
+		] || "unknown";
+
+	const healthy = dbState === "connected" && mailStatus.state !== "failed";
+
+	res.status(healthy ? 200 : 503).send({
+		ok: healthy,
+		db: dbState,
+		mail: {
+			transport: mailStatus.transport,
+			state: mailStatus.state,
+			checkedAt: mailStatus.checkedAt,
+		},
+	});
+});
+
 app.use("/api/users", usersRoutes);
 app.use("/api/transactions", transactionsRoutes);
 app.use("/api/deposits", depositsRoutes);
@@ -101,6 +124,9 @@ app.use((err, req, res, next) => {
 // port when the file is run directly (local dev / a traditional host).
 const PORT = process.env.PORT || 5000;
 if (!process.env.VERCEL) {
+	// Locally, block until mail is validated so a bad SMTP setup is the first
+	// thing you see. On Vercel the check runs bounded, in the background.
+	await mailReady;
 	server.listen(PORT, () => console.log(`Listening on port ${PORT}`));
 }
 
