@@ -97,12 +97,19 @@ router.get("/reset-password/:email", async (req, res) => {
 
 // login user
 router.post("/login", async (req, res) => {
-	const { email, username, password } = req.body;
+	const { email, username, password } = req.body || {};
+	// Never put missing values in an $or: Mongoose strips undefined values,
+	// leaving an empty {} branch that matches an arbitrary account.
+	const loginEmail = typeof email === "string" ? email.trim() : "";
+	const loginUsername = typeof username === "string" ? username.trim() : "";
+	if ((!loginEmail && !loginUsername) || typeof password !== "string" || !password) {
+		return res.status(400).send({ message: "Email or username and password are required" });
+	}
 
 	try {
-		const user = await User.findOne({
-			$or: [{ email }, { username }],
-		});
+		const user = await User.findOne(
+			loginEmail ? { email: loginEmail } : { username: loginUsername },
+		);
 		if (!user) return res.status(400).send({ message: "user not found" });
 
 		const isValidPassword = await bcrypt.compare(password, user.password);
