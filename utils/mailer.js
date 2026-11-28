@@ -3,18 +3,10 @@ dotenv.config();
 import { transporter } from "./emailConfig.js";
 import { emailTemplate } from "./emailTemplate.js";
 
-const sendMail = (mailData) => {
-	return new Promise((resolve, reject) => {
-		transporter.sendMail(mailData, (err, info) => {
-			if (err) {
-				console.error(err);
-				reject(err);
-			} else {
-				console.log(info);
-				resolve(info);
-			}
-		});
-	});
+const sendMail = async (mailData) => {
+	const info = await transporter.sendMail(mailData);
+	console.log(info);
+	return info;
 };
 
 const sendMailWithRetry = async (mailData, retries = 3) => {
@@ -24,6 +16,7 @@ const sendMailWithRetry = async (mailData, retries = 3) => {
 		} catch (error) {
 			if (i === retries - 1) throw error;
 			console.log(`Retrying sendMail... Attempt ${i + 1}`);
+			await new Promise((resolve) => setTimeout(resolve, 500 * (i + 1)));
 		}
 	}
 };

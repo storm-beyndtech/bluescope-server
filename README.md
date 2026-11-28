@@ -49,7 +49,11 @@ Steps:
 
 - `bcryptjs` is used instead of `bcrypt` so the build has no native module to
   compile.
-- Outbound SMTP on port 465 is not reliable on Vercel. If mail starts failing,
-  move to an HTTP mail API (Resend, Mailgun, SendGrid).
+- Mail uses one SMTP connection per message (`pool: false`) because serverless
+  instances are frozen between requests and pooled sockets go stale. If 465 is
+  unreachable it retries on 587 automatically.
+- To stop depending on SMTP altogether, set `RESEND_API_KEY` and `RESEND_FROM`
+  (domain verified in Resend). Mail then goes over HTTPS, which is the most
+  reliable option on Vercel.
 - Long-lived features (websockets, background cron) do not work on serverless
   functions and are not part of this app.
