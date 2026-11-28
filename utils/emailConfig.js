@@ -23,7 +23,7 @@ export const verifyTransporter = async (retries = 3, delay = 5000) => {
 		try {
 			await transporter.verify();
 			console.log("Transporter Verified");
-			return;
+			return true;
 		} catch (error) {
 			console.error(
 				`Transporter verification failed on attempt ${attempt}`,
@@ -33,10 +33,12 @@ export const verifyTransporter = async (retries = 3, delay = 5000) => {
 			if (attempt < retries) {
 				console.log(`Retrying in ${delay / 1000} seconds...`);
 				await new Promise((resolve) => setTimeout(resolve, delay));
-			} else {
-				console.error("All attempts to verify transporter failed. Exiting...");
-				process.exit(1);
 			}
 		}
 	}
+
+	// Never exit the process: on a serverless platform that kills the whole
+	// function. Mail failures are reported per request by nodemailer instead.
+	console.error("All attempts to verify transporter failed. Mail will be retried on send.");
+	return false;
 };

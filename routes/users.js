@@ -1,4 +1,4 @@
-import bcrypt from "bcrypt";
+import bcrypt from "bcryptjs";
 import express from "express";
 import { User } from "../models/user.js";
 import { passwordResetCode, passwordResetConfirmation, referralJoin, welcomeMail } from "../utils/mailer.js";
@@ -105,14 +105,14 @@ router.post("/login", async (req, res) => {
 		});
 		if (!user) return res.status(400).send({ message: "user not found" });
 
-		const validatePassword = bcrypt.compare(password, user.password);
-		if (!validatePassword) return res.status(400).send({ message: "Invalid password" });
+		const isValidPassword = await bcrypt.compare(password, user.password);
+		if (!isValidPassword) return res.status(400).send({ message: "Invalid password" });
 
 		const { password: _, ...userData } = user.toObject();
 		res.send({ message: "success", user: userData });
 	} catch (error) {
-		for (i in e.errors) res.status(500).send({ message: e.errors[i].message });
-		console.log(e.errors[0].message);
+		console.error(error);
+		return res.status(500).send({ message: "Something went wrong." });
 	}
 });
 
